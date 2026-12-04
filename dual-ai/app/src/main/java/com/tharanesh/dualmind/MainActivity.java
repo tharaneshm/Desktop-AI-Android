@@ -24,7 +24,13 @@ import android.widget.Toast;
 import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewClientCompat;
 import java.io.*;
+import java.net.URL;
+import javax.net.ssl.HttpsURLConnection;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import java.security.KeyStore;
 import java.util.ArrayList;
 import javax.crypto.Cipher;
@@ -38,6 +44,7 @@ public class MainActivity extends Activity {
     private String pendingText="", pendingName="", pendingFormat="";
     private SharedPreferences secrets;
     private SecretKey secretKey;
+    private final ExecutorService network=Executors.newFixedThreadPool(2);
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -83,6 +90,33 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String getSecret(String name){try{String v=secrets.getString(name,null);return v==null?"":decrypt(v);}catch(Exception e){return "";}}
         @JavascriptInterface public void saveSecret(String name,String value){try{if(secretKey!=null)secrets.edit().putString(name,encrypt(value)).apply();}catch(Exception e){runOnUiThread(()->Toast.makeText(MainActivity.this,"Could not save encrypted key",Toast.LENGTH_LONG).show());}}
         @JavascriptInterface public void deleteSecret(String name){secrets.edit().remove(name).apply();}
+        @JavascriptInterface public void chatCompletion(String requestId,String which,String base,String model,String messagesJson){
+            network.execute(()->{
+                String answer="",error="";
+                HttpsURLConnection connection=null;
+                try{
+                    String apiKey=getSecret("key"+which);
+                    if(apiKey.isEmpty())throw new Exception("API key is missing for AI "+which+".");
+                    if(!base.startsWith("https://"))throw new Exception("Only HTTPS API endpoints are supported.");
+                    JSONObject payload=new JSONObject();payload.put("model",model);payload.put("messages",new JSONArray(messagesJson));payload.put("temperature",0.7);
+                    URL endpoint=new URL(base.replaceAll("/+$","")+"/chat/completions");
+                    connection=(HttpsURLConnection)endpoint.openConnection();
+                    connection.setRequestMethod("POST");connection.setConnectTimeout(30000);connection.setReadTimeout(120000);connection.setDoOutput(true);
+                    connection.setRequestProperty("Content-Type","application/json");connection.setRequestProperty("Authorization","Bearer "+apiKey);
+                    try(OutputStream os=connection.getOutputStream()){os.write(payload.toString().getBytes(StandardCharsets.UTF_8));}
+                    int code=connection.getResponseCode();InputStream stream=code>=200&&code<300?connection.getInputStream():connection.getErrorStream();
+                    StringBuilder raw=new StringBuilder();try(BufferedReader reader=new BufferedReader(new InputStreamReader(stream,StandardCharsets.UTF_8))){String line;while((line=reader.readLine())!=null)raw.append(line);}
+                    JSONObject result=new JSONObject(raw.toString());
+                    if(code<200||code>=300){JSONObject e=result.optJSONObject("error");throw new Exception(e==null?"Provider returned HTTP "+code:e.optString("message","Provider returned HTTP "+code));}
+                    JSONArray choices=result.optJSONArray("choices");if(choices==null||choices.length()==0)throw new Exception("The provider returned no choices.");
+                    answer=choices.getJSONObject(0).getJSONObject("message").optString("content","");
+                    if(answer.isEmpty())throw new Exception("The provider returned an empty response.");
+                }catch(Exception ex){error=ex.getMessage()==null?"Request failed":ex.getMessage();}
+                finally{if(connection!=null)connection.disconnect();}
+                final String a=answer,e=error;
+                runOnUiThread(()->{if(web!=null)web.evaluateJavascript("onNativeAIResult("+JSONObject.quote(requestId)+","+JSONObject.quote(a)+","+JSONObject.quote(e)+")",null);});
+            });
+        }
         @JavascriptInterface public void startSpeech(String language){runOnUiThread(()->{try{Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,language.equals("Tamil")?"ta-IN":"en-IN");i.putExtra(RecognizerIntent.EXTRA_PROMPT,"Speak your message");startActivityForResult(i,REQUEST_SPEECH);}catch(Exception e){Toast.makeText(MainActivity.this,"Speech recognition service is unavailable",Toast.LENGTH_LONG).show();}});}
         @JavascriptInterface public void speak(String text,String language){runOnUiThread(()->{android.speech.tts.TextToSpeech tts=new android.speech.tts.TextToSpeech(MainActivity.this,status->{if(status==android.speech.tts.TextToSpeech.SUCCESS){ttsReady(text,language);}});});}
         @JavascriptInterface public void exportFile(String name,String format,String text){pendingName=name;pendingFormat=format;pendingText=text;runOnUiThread(()->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType(format.equals("pdf")?"application/pdf":"text/plain");i.putExtra(Intent.EXTRA_TITLE,name+(format.equals("pdf")?".pdf":".txt"));startActivityForResult(i,REQUEST_EXPORT);});}
