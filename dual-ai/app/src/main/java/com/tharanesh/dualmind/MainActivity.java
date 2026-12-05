@@ -97,7 +97,7 @@ public class MainActivity extends Activity {
                     String apiKey=getSecret("key"+which);
                     if(apiKey.isEmpty())throw new Exception("API key is missing for AI "+which+".");
                     if(!base.startsWith("https://"))throw new Exception("Only HTTPS API endpoints are supported.");
-                    JSONObject payload=new JSONObject();payload.put("model",model);payload.put("messages",new JSONArray(messagesJson));payload.put("temperature",0.7);payload.put("max_tokens",Math.max(1,Math.min(maxTokens,1200)));
+                    JSONObject payload=new JSONObject();payload.put("model",model);payload.put("messages",new JSONArray(messagesJson));payload.put("temperature",0.7);payload.put("max_completion_tokens",Math.max(1024,Math.min(maxTokens,4096)));payload.put("stream",false);
                     URL endpoint=new URL(base.replaceAll("/+$","")+"/chat/completions");
                     for(int attempt=0;attempt<3;attempt++){
                         HttpsURLConnection connection=null;
@@ -119,8 +119,9 @@ public class MainActivity extends Activity {
                             JSONObject result=new JSONObject(raw.toString());
                             if(code<200||code>=300){JSONObject e=result.optJSONObject("error");throw new Exception(e==null?"Provider returned HTTP "+code:e.optString("message","Provider returned HTTP "+code));}
                             JSONArray choices=result.optJSONArray("choices");if(choices==null||choices.length()==0)throw new Exception("The provider returned no choices.");
-                            answer=choices.getJSONObject(0).getJSONObject("message").optString("content","");
-                            if(answer.isEmpty())throw new Exception("The provider returned an empty response.");
+                            JSONObject choice=choices.getJSONObject(0);JSONObject message=choice.optJSONObject("message");if(message==null)throw new Exception("Provider response did not contain a message object.");
+                            Object content=message.opt("content");if(content instanceof String)answer=((String)content).trim();else if(content instanceof JSONArray){JSONArray parts=(JSONArray)content;StringBuilder combined=new StringBuilder();for(int p=0;p<parts.length();p++){JSONObject part=parts.optJSONObject(p);if(part!=null)combined.append(part.optString("text",""));}answer=combined.toString().trim();}
+                            if(answer.isEmpty()){String finish=choice.optString("finish_reason","unknown");if("length".equals(finish))throw new Exception("The model exhausted its output-token budget before producing visible text. Try a non-reasoning model or a higher response length.");if("tool_calls".equals(finish))throw new Exception("The model requested a tool call, but DualMind does not execute provider tools yet.");throw new Exception("Provider returned no visible message content (finish_reason: "+finish+"). Check the model ID and provider compatibility.");}
                             break;
                         }finally{if(connection!=null)connection.disconnect();}
                     }
