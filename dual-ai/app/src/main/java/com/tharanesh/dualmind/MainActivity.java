@@ -146,7 +146,7 @@ public class MainActivity extends Activity {
         if(requestCode==REQUEST_EXPORT){Uri uri=data.getData();try(OutputStream out=getContentResolver().openOutputStream(uri)){if(pendingFormat.equals("pdf"))writePdf(out,pendingText);else out.write(pendingText.getBytes(StandardCharsets.UTF_8));Toast.makeText(this,"Export saved",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"Export failed: "+e.getMessage(),Toast.LENGTH_LONG).show();}}
     }
     private void writePdf(OutputStream out,String text)throws Exception{
-        PdfDocument pdf=new PdfDocument();Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);paint.setTextSize(11f);paint.setColor(Color.rgb(35,42,54));
+        PdfDocument pdf=new PdfDocument();Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);paint.setTypeface(Typeface.create("Roboto",Typeface.NORMAL));paint.setTextSize(11f);paint.setColor(Color.rgb(35,42,54));
         int pageNo=1,y=52;PdfDocument.Page page=null;Canvas canvas=null;int width=595,height=842,margin=48;
         String[] paragraphs=text.split("\\n",-1);
         for(String para:paragraphs){ArrayList<String> lines=new ArrayList<>();StringBuilder line=new StringBuilder();for(String word:para.split(" ")){String test=line.length()==0?word:line+" "+word;if(paint.measureText(test)>width-2*margin){lines.add(line.toString());line=new StringBuilder(word);}else{if(line.length()>0)line.append(" ");line.append(word);}}lines.add(line.toString());for(String l:lines){if(page==null||y>height-margin){if(page!=null)pdf.finishPage(page);PdfDocument.PageInfo info=new PdfDocument.PageInfo.Builder(width,height,pageNo++).create();page=pdf.startPage(info);canvas=page.getCanvas();y=margin;}canvas.drawText(l,margin,y,paint);y+=17;}y+=7;}
