@@ -106,11 +106,13 @@ public class MainActivity extends Activity {
                             connection.setRequestMethod("POST");connection.setConnectTimeout(30000);connection.setReadTimeout(120000);connection.setDoOutput(true);
                             connection.setRequestProperty("Content-Type","application/json");connection.setRequestProperty("Authorization","Bearer "+apiKey);
                             try(OutputStream os=connection.getOutputStream()){os.write(payload.toString().getBytes(StandardCharsets.UTF_8));}
-                            int code=connection.getResponseCode();InputStream stream=code>=200&&code<300?connection.getInputStream():connection.getErrorStream();
+                            int code=connection.getResponseCode();
+                            InputStream stream=code>=200&&code<300?connection.getInputStream():connection.getErrorStream();
                             StringBuilder raw=new StringBuilder();try(BufferedReader reader=new BufferedReader(new InputStreamReader(stream,StandardCharsets.UTF_8))){String line;while((line=reader.readLine())!=null)raw.append(line);}
                             if(code==429&&attempt<2){
-                                String retry=connection.getHeaderField("Retry-After");long wait=retry==null?0L:Math.min(30L,Math.max(1L,Long.parseLong(retry)));
-                                if(wait==0L){java.util.regex.Matcher m=java.util.regex.Pattern.compile("try again in\\s+([0-9.]+)\\s*s",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(raw.toString());if(m.find())wait=Math.min(30L,Math.max(1L,(long)Math.ceil(Double.parseDouble(m.group(1)))));else wait=2L*(attempt+1);}
+                                long wait=2L*(attempt+1);String retry=connection.getHeaderField("Retry-After");
+                                if(retry!=null){try{wait=Math.min(30L,Math.max(1L,Long.parseLong(retry.trim())));}catch(NumberFormatException ignored){}}
+                                else{java.util.regex.Matcher matcher=java.util.regex.Pattern.compile("try again in\\s+([0-9.]+)\\s*s",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(raw.toString());if(matcher.find()){try{wait=Math.min(30L,Math.max(1L,(long)Math.ceil(Double.parseDouble(matcher.group(1)))));}catch(NumberFormatException ignored){}}}
                                 try{Thread.sleep(wait*1000L);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new Exception("Retry interrupted.");}
                                 continue;
                             }
