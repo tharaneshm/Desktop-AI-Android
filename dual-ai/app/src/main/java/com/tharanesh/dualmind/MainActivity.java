@@ -90,29 +90,39 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String getSecret(String name){try{String v=secrets.getString(name,null);return v==null?"":decrypt(v);}catch(Exception e){return "";}}
         @JavascriptInterface public void saveSecret(String name,String value){try{if(secretKey!=null)secrets.edit().putString(name,encrypt(value)).apply();}catch(Exception e){runOnUiThread(()->Toast.makeText(MainActivity.this,"Could not save encrypted key",Toast.LENGTH_LONG).show());}}
         @JavascriptInterface public void deleteSecret(String name){secrets.edit().remove(name).apply();}
-        @JavascriptInterface public void chatCompletion(String requestId,String which,String base,String model,String messagesJson){
+        @JavascriptInterface public void chatCompletion(String requestId,String which,String base,String model,String messagesJson,int maxTokens){
             network.execute(()->{
                 String answer="",error="";
-                HttpsURLConnection connection=null;
                 try{
                     String apiKey=getSecret("key"+which);
                     if(apiKey.isEmpty())throw new Exception("API key is missing for AI "+which+".");
                     if(!base.startsWith("https://"))throw new Exception("Only HTTPS API endpoints are supported.");
-                    JSONObject payload=new JSONObject();payload.put("model",model);payload.put("messages",new JSONArray(messagesJson));payload.put("temperature",0.7);
+                    JSONObject payload=new JSONObject();payload.put("model",model);payload.put("messages",new JSONArray(messagesJson));payload.put("temperature",0.7);payload.put("max_tokens",Math.max(1,Math.min(maxTokens,1200)));
                     URL endpoint=new URL(base.replaceAll("/+$","")+"/chat/completions");
-                    connection=(HttpsURLConnection)endpoint.openConnection();
-                    connection.setRequestMethod("POST");connection.setConnectTimeout(30000);connection.setReadTimeout(120000);connection.setDoOutput(true);
-                    connection.setRequestProperty("Content-Type","application/json");connection.setRequestProperty("Authorization","Bearer "+apiKey);
-                    try(OutputStream os=connection.getOutputStream()){os.write(payload.toString().getBytes(StandardCharsets.UTF_8));}
-                    int code=connection.getResponseCode();InputStream stream=code>=200&&code<300?connection.getInputStream():connection.getErrorStream();
-                    StringBuilder raw=new StringBuilder();try(BufferedReader reader=new BufferedReader(new InputStreamReader(stream,StandardCharsets.UTF_8))){String line;while((line=reader.readLine())!=null)raw.append(line);}
-                    JSONObject result=new JSONObject(raw.toString());
-                    if(code<200||code>=300){JSONObject e=result.optJSONObject("error");throw new Exception(e==null?"Provider returned HTTP "+code:e.optString("message","Provider returned HTTP "+code));}
-                    JSONArray choices=result.optJSONArray("choices");if(choices==null||choices.length()==0)throw new Exception("The provider returned no choices.");
-                    answer=choices.getJSONObject(0).getJSONObject("message").optString("content","");
-                    if(answer.isEmpty())throw new Exception("The provider returned an empty response.");
+                    for(int attempt=0;attempt<3;attempt++){
+                        HttpsURLConnection connection=null;
+                        try{
+                            connection=(HttpsURLConnection)endpoint.openConnection();
+                            connection.setRequestMethod("POST");connection.setConnectTimeout(30000);connection.setReadTimeout(120000);connection.setDoOutput(true);
+                            connection.setRequestProperty("Content-Type","application/json");connection.setRequestProperty("Authorization","Bearer "+apiKey);
+                            try(OutputStream os=connection.getOutputStream()){os.write(payload.toString().getBytes(StandardCharsets.UTF_8));}
+                            int code=connection.getResponseCode();InputStream stream=code>=200&&code<300?connection.getInputStream():connection.getErrorStream();
+                            StringBuilder raw=new StringBuilder();try(BufferedReader reader=new BufferedReader(new InputStreamReader(stream,StandardCharsets.UTF_8))){String line;while((line=reader.readLine())!=null)raw.append(line);}
+                            if(code==429&&attempt<2){
+                                String retry=connection.getHeaderField("Retry-After");long wait=retry==null?0L:Math.min(30L,Math.max(1L,Long.parseLong(retry)));
+                                if(wait==0L){java.util.regex.Matcher m=java.util.regex.Pattern.compile("try again in\\s+([0-9.]+)\\s*s",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(raw.toString());if(m.find())wait=Math.min(30L,Math.max(1L,(long)Math.ceil(Double.parseDouble(m.group(1)))));else wait=2L*(attempt+1);}
+                                try{Thread.sleep(wait*1000L);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new Exception("Retry interrupted.");}
+                                continue;
+                            }
+                            JSONObject result=new JSONObject(raw.toString());
+                            if(code<200||code>=300){JSONObject e=result.optJSONObject("error");throw new Exception(e==null?"Provider returned HTTP "+code:e.optString("message","Provider returned HTTP "+code));}
+                            JSONArray choices=result.optJSONArray("choices");if(choices==null||choices.length()==0)throw new Exception("The provider returned no choices.");
+                            answer=choices.getJSONObject(0).getJSONObject("message").optString("content","");
+                            if(answer.isEmpty())throw new Exception("The provider returned an empty response.");
+                            break;
+                        }finally{if(connection!=null)connection.disconnect();}
+                    }
                 }catch(Exception ex){error=ex.getMessage()==null?"Request failed":ex.getMessage();}
-                finally{if(connection!=null)connection.disconnect();}
                 final String a=answer,e=error;
                 runOnUiThread(()->{if(web!=null)web.evaluateJavascript("onNativeAIResult("+JSONObject.quote(requestId)+","+JSONObject.quote(a)+","+JSONObject.quote(e)+")",null);});
             });
