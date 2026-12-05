@@ -37,7 +37,30 @@ function humanizeMath(input){
  s=s.replace(/\\(?:\[|\]|\(|\)|,|;|:|!|quad|qquad|enspace|displaystyle|left|right)/g,' ');
  const greek={alpha:'α',beta:'β',gamma:'γ',delta:'δ',epsilon:'ε',varepsilon:'ε',zeta:'ζ',eta:'η',theta:'θ',vartheta:'ϑ',iota:'ι',kappa:'κ',lambda:'λ',mu:'μ',nu:'ν',xi:'ξ',pi:'π',rho:'ρ',sigma:'σ',tau:'τ',upsilon:'υ',phi:'φ',varphi:'ϕ',chi:'χ',psi:'ψ',omega:'ω',Gamma:'Γ',Delta:'Δ',Theta:'Θ',Lambda:'Λ',Xi:'Ξ',Pi:'Π',Sigma:'Σ',Phi:'Φ',Psi:'Ψ',Omega:'Ω',varepsilon:'ε'};
  const symbols={times:'×',cdot:'·',pm:'±',mp:'∓',div:'÷',approx:'≈',sim:'∼',equiv:'≡',neq:'≠',leq:'≤',le:'≤',geq:'≥',ge:'≥',rightarrow:'→',leftarrow:'←',Rightarrow:'⇒',infty:'∞',degree:'°',partial:'∂',nabla:'∇',sum:'Σ',prod:'Π',int:'∫',sqrt:'√',ell:'ℓ', ohm:'Ω',micro:'μ'};
- s=s.replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g,'($1)/($2)');
+ function expandFractions(source){
+  let out='',i=0;
+  function groupAt(pos){
+   if(source[pos]!=='{')return null;
+   let depth=0;
+   for(let j=pos;j<source.length;j++){
+    if(source[j]==='{')depth++;
+    else if(source[j]==='}'&&--depth===0)return {value:source.slice(pos+1,j),end:j+1};
+   }
+   return null;
+  }
+  while(i<source.length){
+   if(source.startsWith('\\frac',i)){
+    let p=i+5;while(source[p]===' ')p++;
+    const a=groupAt(p);
+    if(a){p=a.end;while(source[p]===' ')p++;const b=groupAt(p);
+     if(b){out+='('+a.value+')/('+b.value+')';i=b.end;continue;}
+    }
+   }
+   out+=source[i++];
+  }
+  return out;
+ }
+ s=expandFractions(s);
  s=s.replace(/\\sqrt\s*\{([^{}]*)\}/g,'√($1)');
  s=s.replace(/\\text\s*\{([^{}]*)\}/g,'$1').replace(/\\mathrm\s*\{([^{}]*)\}/g,'$1').replace(/\\mathbf\s*\{([^{}]*)\}/g,'$1');
  s=s.replace(/\\([A-Za-z]+)/g,(m,k)=>greek[k]||symbols[k]||k);
