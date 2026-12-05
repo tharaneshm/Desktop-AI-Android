@@ -1,4 +1,4 @@
-name: Build Desktop.AI APK
+name: Build DualMind AI APK
 
 on:
   workflow_dispatch:
@@ -21,17 +21,42 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate app JavaScript syntax
+        working-directory: dual-ai
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("app/src/main/assets/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script(?:\\s[^>]*)?>(.*?)</script>", html, flags=re.S | re.I)
+          if not scripts:
+              raise SystemExit("No inline JavaScript block found")
+          Path("/tmp/dualmind-inline.js").write_text("\\n".join(scripts), encoding="utf-8")
+          PY
+          node --check /tmp/dualmind-inline.js
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Build debug APK
+      - name: Build DualMind AI debug APK
+        working-directory: dual-ai
         run: gradle assembleDebug
 
-      - name: Upload APK
+      - name: Verify APK exists and is non-empty
+        run: |
+          test -s dual-ai/app/build/outputs/apk/debug/app-debug.apk
+          ls -lh dual-ai/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload DualMind AI APK
         uses: actions/upload-artifact@v4
         with:
-          name: Desktop-AI-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: DualMind-AI-debug-apk
+          path: dual-ai/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
