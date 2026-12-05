@@ -53,7 +53,7 @@ function humanizeMath(input){
     let p=i+5;while(source[p]===' ')p++;
     const a=groupAt(p);
     if(a){p=a.end;while(source[p]===' ')p++;const b=groupAt(p);
-     if(b){out+='('+a.value+')/('+b.value+')';i=b.end;continue;}
+     if(b){out+='('+expandFractions(a.value)+')/('+expandFractions(b.value)+')';i=b.end;continue;}
     }
    }
    out+=source[i++];
